@@ -1,64 +1,73 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/bg_dark"
     android:orientation="vertical"
-    android:padding="24dp">
+    android:padding="32dp">
 
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Голосовой запуск Алисы"
-        android:textSize="22sp"
+        android:text="Голосовой помощник ТВ"
+        android:textColor="@color/text_primary"
+        android:textSize="34sp"
         android:textStyle="bold"
+        android:layout_marginBottom="8dp"/>
+
+    <TextView
+        android:id="@+id/tvHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Нажмите ОК на пульте и скажите название фильма или приложения"
+        android:textColor="@color/text_secondary"
+        android:textSize="18sp"
         android:layout_marginBottom="24dp"/>
 
-    <TextView
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnVoice"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Ключевое слово:"
-        android:layout_marginBottom="4dp"/>
+        android:layout_height="72dp"
+        android:layout_marginBottom="20dp"
+        android:text="🎤  СКАЗАТЬ"
+        android:textSize="22sp"
+        android:textStyle="bold"
+        app:backgroundTint="@color/accent_cyan"
+        app:cornerRadius="18dp"
+        android:focusable="true"
+        android:focusableInTouchMode="true"/>
 
-    <EditText
-        android:id="@+id/etKeyword"
+    <TextView
+        android:id="@+id/tvHeard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="алиса"
-        android:inputType="text"
+        android:text=""
+        android:textColor="@color/accent_cyan"
+        android:textSize="20sp"
         android:layout_marginBottom="16dp"/>
 
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Пакет приложения:"
-        android:layout_marginBottom="4dp"/>
-
-    <EditText
-        android:id="@+id/etPackage"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:hint="ru.yandex.searchplugin"
-        android:inputType="text"
-        android:layout_marginBottom="24dp"/>
-
-    <Button
-        android:id="@+id/btnStart"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Запустить прослушивание"
+        android:text="Где искать фильмы:"
+        android:textColor="@color/text_primary"
+        android:textSize="22sp"
+        android:textStyle="bold"
         android:layout_marginBottom="8dp"/>
 
-    <Button
-        android:id="@+id/btnStop"
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvProviders"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Остановить"
-        android:layout_marginBottom="24dp"/>
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginBottom="16dp"/>
 
-    <TextView
-        android:id="@+id/tvStatus"
+    <LinearLayout
+        android:id="@+id/resultsContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Не запущено"
-        android:textSize="16sp"/>
+        android:orientation="horizontal"
+        android:gravity="center_vertical"/>
+
 </LinearLayout>
