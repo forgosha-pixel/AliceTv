@@ -23,7 +23,15 @@
         android:text="Нажмите ОК на пульте и скажите название фильма или приложения"
         android:textColor="@color/text_secondary"
         android:textSize="18sp"
-        android:layout_marginBottom="24dp"/>
+        android:layout_marginBottom="4dp"/>
+
+    <TextView
+        android:id="@+id/tvAccessibilityStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Служба Accessibility: проверка..."
+        android:textSize="14sp"
+        android:layout_marginBottom="16dp"/>
 
     <LinearLayout
         android:layout_width="match_parent"
