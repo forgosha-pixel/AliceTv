@@ -35,19 +35,19 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnKeySetting: MaterialButton
     private lateinit var tvHeard: TextView
     private lateinit var tvHint: TextView
+    private lateinit var tvAccessibilityStatus: TextView
     private lateinit var rvProviders: RecyclerView
     private lateinit var resultsContainer: LinearLayout
 
     private var model: Model? = null
     private var isModelReady = false
-
     private var installedProviders: List<TvProvider> = emptyList()
     private val selectedPackages = mutableSetOf<String>()
-
     private val handler = Handler(Looper.getMainLooper())
     private var isRecording = false
     private var audioRecord: AudioRecord? = null
     private var pendingStartVoice = false
+    private var captureKeyMode = false
 
     companion object {
         private const val TAG = "AliceTv"
@@ -64,13 +64,13 @@ class MainActivity : AppCompatActivity() {
         btnKeySetting = findViewById(R.id.btnKeySetting)
         tvHeard = findViewById(R.id.tvHeard)
         tvHint = findViewById(R.id.tvHint)
+        tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
         rvProviders = findViewById(R.id.rvProviders)
         resultsContainer = findViewById(R.id.resultsContainer)
 
         rvProviders.layoutManager = LinearLayoutManager(this)
 
         installedProviders = SearchProviders.getInstalledProviders(this)
-
         val prefs = getSharedPreferences("tv_prefs", MODE_PRIVATE)
         val saved = prefs.getStringSet("selected_packages", null)
         if (saved != null) {
@@ -87,7 +87,6 @@ class MainActivity : AppCompatActivity() {
 
         btnVoice.setOnClickListener { startVoiceSearch() }
         btnVoice.requestFocus()
-
         btnKeySetting.setOnClickListener { showKeySettingDialog() }
 
         if (intent?.getBooleanExtra("START_VOICE", false) == true) {
@@ -103,6 +102,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        updateKeySettingButton()
+    }
+
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -115,10 +119,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isAccessibilityServiceEnabled(): Boolean {
+        val expected = "$packageName/${KeyAccessibilityService::class.java.name}"
+        val enabled = Settings.Secure.getString(
+            contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
+    }
+
     private fun updateKeySettingButton() {
         val prefs = getSharedPreferences("tv_prefs", MODE_PRIVATE)
         val key = prefs.getInt("trigger_key", KeyEvent.KEYCODE_MENU)
         btnKeySetting.text = "⚙ Кнопка: ${keyName(key)}"
+
+        val enabled = isAccessibilityServiceEnabled()
+        if (enabled) {
+            tvAccessibilityStatus.text = "Служба Accessibility: ВКЛ"
+            tvAccessibilityStatus.setTextColor(0xFF22C55E.toInt())
+        } else {
+            tvAccessibilityStatus.text = "Служба Accessibility: ВЫКЛ — нажмите ⚙ и включите её"
+            tvAccessibilityStatus.setTextColor(0xFFEF4444.toInt())
+        }
     }
 
     private fun keyName(keyCode: Int): String {
@@ -129,47 +150,83 @@ class MainActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "Play/Pause"
             KeyEvent.KEYCODE_DPAD_CENTER -> "Центр (OK)"
             KeyEvent.KEYCODE_BACK -> "Назад"
+            KeyEvent.KEYCODE_HOME -> "Домой"
+            KeyEvent.KEYCODE_INFO -> "Инфо (i)"
             else -> "Код $keyCode"
         }
     }
 
     private fun showKeySettingDialog() {
-        val keys = listOf(
-            KeyEvent.KEYCODE_MENU to "Меню",
-            KeyEvent.KEYCODE_SEARCH to "Поиск",
-            KeyEvent.KEYCODE_VOICE_ASSIST to "Голос",
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE to "Play/Pause",
-            KeyEvent.KEYCODE_DPAD_CENTER to "Центр (OK)",
-            KeyEvent.KEYCODE_BACK to "Назад"
+        val options = arrayOf(
+            "🎯 Назначить кнопку (нажми на пульте)",
+            "⚙ Открыть настройки Accessibility",
+            "♻ Сбросить на «Меню»"
         )
-        val names = keys.map { it.second }.toTypedArray()
-        val codes = keys.map { it.first }
-
-        val prefs = getSharedPreferences("tv_prefs", MODE_PRIVATE)
-        val current = prefs.getInt("trigger_key", KeyEvent.KEYCODE_MENU)
-        val checked = codes.indexOf(current)
-
         AlertDialog.Builder(this)
-            .setTitle("Кнопка запуска голосового поиска")
-            .setSingleChoiceItems(names, checked) { dialog, which ->
-                prefs.edit().putInt("trigger_key", codes[which]).apply()
-                updateKeySettingButton()
-                dialog.dismiss()
-                Toast.makeText(this, "Выбрано: ${names[which]}", Toast.LENGTH_SHORT).show()
+            .setTitle("Настройка кнопки пульта")
+            .setItems(options) { dialog, which ->
+                when (which) {
+                    0 -> {
+                        dialog.dismiss()
+                        captureKeyMode = true
+                        tvHint.text = "Нажмите любую кнопку на пульте (кроме OK и стрелок)..."
+                        Toast.makeText(this, "Жду нажатия кнопки пульта", Toast.LENGTH_SHORT).show()
+                    }
+                    1 -> {
+                        dialog.dismiss()
+                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }
+                    2 -> {
+                        dialog.dismiss()
+                        getSharedPreferences("tv_prefs", MODE_PRIVATE).edit()
+                            .putInt("trigger_key", KeyEvent.KEYCODE_MENU).apply()
+                        updateKeySettingButton()
+                        Toast.makeText(this, "Сброшено на «Меню»", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
-            .setNeutralButton("Настройки Accessibility") { _, _ ->
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
-            .setNegativeButton("Закрыть", null)
             .show()
     }
 
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        // Режим захвата кнопки
+        if (captureKeyMode) {
+            // Игнорируем навигационные кнопки, чтобы случайно не назначить стрелку/OK
+            val ignored = setOf(
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_BACK
+            )
+            if (keyCode in ignored) {
+                tvHint.text = "Эта кнопка зарезервирована. Нажмите другую (Меню, Поиск, Инфо...)"
+                return true
+            }
+            getSharedPreferences("tv_prefs", MODE_PRIVATE).edit()
+                .putInt("trigger_key", keyCode).apply()
+            captureKeyMode = false
+            updateKeySettingButton()
+            tvHint.text = "Кнопка назначена: ${keyName(keyCode)}"
+            Toast.makeText(this, "Назначено: ${keyName(keyCode)}", Toast.LENGTH_SHORT).show()
+            return true
+        }
+
+        // Быстрый запуск голоса при нажатии кнопок-триггеров (когда приложение на экране)
+        val prefs = getSharedPreferences("tv_prefs", MODE_PRIVATE)
+        val triggerKey = prefs.getInt("trigger_key", KeyEvent.KEYCODE_MENU)
+        if (keyCode == triggerKey && !isRecording) {
+            startVoiceSearch()
+            return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_VOICE_ASSIST && !isRecording) {
+            startVoiceSearch()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     private fun setupProvidersList() {
-        val adapter = ProviderAdapter(
-            this,
-            installedProviders,
-            selectedPackages
-        ) {
+        val adapter = ProviderAdapter(this, installedProviders, selectedPackages) {
             saveSelectedProviders()
         }
         rvProviders.adapter = adapter
@@ -177,8 +234,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveSelectedProviders() {
         getSharedPreferences("tv_prefs", MODE_PRIVATE).edit()
-            .putStringSet("selected_packages", selectedPackages)
-            .apply()
+            .putStringSet("selected_packages", selectedPackages).apply()
     }
 
     private fun initModel() {
@@ -211,28 +267,12 @@ class MainActivity : AppCompatActivity() {
         if (children == null || children.isEmpty()) {
             targetDir.parentFile?.mkdirs()
             assets.open(assetPath).use { input ->
-                FileOutputStream(targetDir).use { output ->
-                    input.copyTo(output)
-                }
+                FileOutputStream(targetDir).use { output -> input.copyTo(output) }
             }
         } else {
             targetDir.mkdirs()
-            for (child in children) {
-                copyAssetFolder("$assetPath/$child", File(targetDir, child))
-            }
+            for (child in children) copyAssetFolder("$assetPath/$child", File(targetDir, child))
         }
-    }
-
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_VOICE_ASSIST ||
-            keyCode == KeyEvent.KEYCODE_SEARCH ||
-            keyCode == KeyEvent.KEYCODE_MENU) {
-            if (!isRecording) {
-                startVoiceSearch()
-                return true
-            }
-        }
-        return super.onKeyDown(keyCode, event)
     }
 
     private fun startVoiceSearch() {
@@ -241,40 +281,32 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Модель ещё загружается...", Toast.LENGTH_SHORT).show()
             return
         }
-
         isRecording = true
         tvHeard.text = "Слушаю..."
         resultsContainer.removeAllViews()
         btnVoice.isEnabled = false
 
         val minBuf = AudioRecord.getMinBufferSize(
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
+            SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
         val bufSize = maxOf(minBuf * 2, 8192)
-
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .setSampleRate(SAMPLE_RATE)
-            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-            .build()
-
+            .setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
         audioRecord = AudioRecord.Builder()
             .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
             .setAudioFormat(format)
-            .setBufferSizeInBytes(bufSize)
-            .build()
+            .setBufferSizeInBytes(bufSize).build()
 
         val rec = Recognizer(model, SAMPLE_RATE.toFloat())
         audioRecord?.startRecording()
 
-        val thread = Thread {
+        Thread {
             val buffer = ByteArray(bufSize)
             val startTime = System.currentTimeMillis()
             var finalText = ""
             var partialText = ""
-
             while (System.currentTimeMillis() - startTime < RECORD_MS && isRecording) {
                 val read = audioRecord?.read(buffer, 0, buffer.size) ?: -1
                 if (read > 0) {
@@ -291,31 +323,22 @@ class MainActivity : AppCompatActivity() {
                             finalText = obj.optString("text", "")
                             break
                         }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "rec error", e)
-                    }
+                    } catch (e: Exception) { Log.e(TAG, "rec error", e) }
                 }
             }
-
-            try {
-                audioRecord?.stop()
-                audioRecord?.release()
-            } catch (_: Exception) {}
+            try { audioRecord?.stop(); audioRecord?.release() } catch (_: Exception) {}
             audioRecord = null
             isRecording = false
-
             val result = finalText.ifEmpty { partialText }.trim()
             runOnUiThread {
                 btnVoice.isEnabled = true
-                if (result.isEmpty()) {
-                    tvHeard.text = "Не расслышал"
-                } else {
+                if (result.isEmpty()) tvHeard.text = "Не расслышал"
+                else {
                     tvHeard.text = "Вы сказали: $result"
                     handleRecognizedText(result)
                 }
             }
-        }
-        thread.start()
+        }.start()
     }
 
     private fun handleRecognizedText(text: String) {
@@ -341,13 +364,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSearchResults(query: String) {
         resultsContainer.removeAllViews()
-
         val chosen = installedProviders.filter { selectedPackages.contains(it.packageName) }
         if (chosen.isEmpty()) {
             tvHint.text = "Отметьте галочками приложения в списке выше, где искать фильмы."
             return
         }
-
         val title = TextView(this).apply {
             text = "Искать «$query» в:"
             setTextColor(0xFFF8FAFC.toInt())
@@ -355,7 +376,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 8, 24, 8)
         }
         resultsContainer.addView(title)
-
         for (p in chosen) {
             val label = if (SearchProviders.supportsSearch(p)) p.name else "${p.name} (откроет)"
             val btn = MaterialButton(this).apply {
@@ -370,34 +390,24 @@ class MainActivity : AppCompatActivity() {
                 isFocusableInTouchMode = true
                 setOnClickListener {
                     val ok = SearchProviders.openSearch(this@MainActivity, p, query)
-                    if (!ok) {
-                        Toast.makeText(this@MainActivity, "Не удалось открыть ${p.name}", Toast.LENGTH_SHORT).show()
-                    }
+                    if (!ok) Toast.makeText(this@MainActivity, "Не удалось открыть ${p.name}", Toast.LENGTH_SHORT).show()
                 }
             }
             resultsContainer.addView(btn)
         }
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int, permissions: Array<String>, grantResults: IntArray
-    ) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 100 && grantResults.isNotEmpty() &&
-            grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            initModel()
-        } else {
-            Toast.makeText(this, "Нужно разрешение на микрофон", Toast.LENGTH_SHORT).show()
-        }
+            grantResults[0] == PackageManager.PERMISSION_GRANTED) initModel()
+        else Toast.makeText(this, "Нужно разрешение на микрофон", Toast.LENGTH_SHORT).show()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         isRecording = false
-        try {
-            audioRecord?.stop()
-            audioRecord?.release()
-        } catch (_: Exception) {}
+        try { audioRecord?.stop(); audioRecord?.release() } catch (_: Exception) {}
         try { model?.close() } catch (_: Exception) {}
         model = null
     }
