@@ -20,56 +20,26 @@
         android:id="@+id/tvHint"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Нажмите ОК на пульте и скажите название фильма или приложения"
+        android:text="Нажмите ОК на кнопке ниже и скажите название фильма или приложения"
         android:textColor="@color/text_secondary"
         android:textSize="18sp"
-        android:layout_marginBottom="4dp"/>
+        android:layout_marginBottom="20dp"/>
 
-    <TextView
-        android:id="@+id/tvAccessibilityStatus"
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnVoice"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Служба Accessibility: проверка..."
-        android:textSize="14sp"
-        android:layout_marginBottom="16dp"/>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:layout_marginBottom="20dp">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnVoice"
-            android:layout_width="0dp"
-            android:layout_height="72dp"
-            android:layout_weight="1"
-            android:layout_marginEnd="16dp"
-            android:text="🎤  СКАЗАТЬ"
-            android:textSize="22sp"
-            android:textStyle="bold"
-            android:textColor="@color/btn_text_accent"
-            app:backgroundTint="@color/btn_tint_accent"
-            app:cornerRadius="18dp"
-            app:strokeColor="@color/stroke_color"
-            app:strokeWidth="2dp"
-            android:focusable="true"
-            android:focusableInTouchMode="true"/>
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnKeySetting"
-            android:layout_width="wrap_content"
-            android:layout_height="72dp"
-            android:text="⚙ Кнопка пульта"
-            android:textSize="16sp"
-            android:textColor="@color/btn_text"
-            app:backgroundTint="@color/btn_tint"
-            app:cornerRadius="18dp"
-            app:strokeColor="@color/stroke_color"
-            app:strokeWidth="2dp"
-            android:focusable="true"
-            android:focusableInTouchMode="true"/>
-    </LinearLayout>
+        android:layout_height="72dp"
+        android:layout_marginBottom="20dp"
+        android:text="🎤  СКАЗАТЬ"
+        android:textSize="22sp"
+        android:textStyle="bold"
+        android:textColor="@color/btn_text_accent"
+        app:backgroundTint="@color/btn_tint_accent"
+        app:cornerRadius="18dp"
+        app:strokeColor="@color/stroke_color"
+        app:strokeWidth="2dp"
+        android:focusable="true"
+        android:focusableInTouchMode="true"/>
 
     <TextView
         android:id="@+id/tvHeard"
@@ -96,10 +66,16 @@
         android:layout_weight="1"
         android:layout_marginBottom="16dp"/>
 
-    <LinearLayout
-        android:id="@+id/resultsContainer"
+    <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"/>
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/resultsContainer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"/>
+    </HorizontalScrollView>
 </LinearLayout>
