@@ -3,31 +3,38 @@
 
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.INTERNET"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <uses-permission android:name="android.permission.WAKE_LOCK"/>
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <queries>
-        <package android:name="ru.yandex.searchplugin"/>
-        <package android:name="ru.mail.search.echo"/>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <package android:name="ru.kinopoisk.tv"/>
+        <package android:name="ru.ivi.client"/>
+        <package android:name="ru.okko.tv"/>
+        <package android:name="ru.rt.video.app.tv"/>
+        <package android:name="com.google.android.youtube.tv"/>
     </queries>
 
     <application
         android:allowBackup="true"
-        android:label="@string/app_name"
-        android:theme="@style/Theme.AliceHotword">
+        android:icon="@drawable/app_icon"
+        android:label="Голосовой ТВ"
+        android:theme="@style/Theme.AliceTv"
+        android:banner="@drawable/app_icon">
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
             </intent-filter>
         </activity>
-
-        <service
-            android:name=".HotwordService"
-            android:exported="false"/>
     </application>
 </manifest>
