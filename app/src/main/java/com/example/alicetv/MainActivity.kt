@@ -1,7 +1,7 @@
-
 package com.example.alicetv
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioFormat
@@ -24,10 +24,8 @@ import com.google.android.material.button.MaterialButton
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
-import java.io.*
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.zip.ZipInputStream
+import java.io.File
+import java.io.FileOutputStream
 import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
@@ -41,19 +39,17 @@ class MainActivity : AppCompatActivity() {
     private var model: Model? = null
     private var isModelReady = false
 
-    private val selectedProviders = mutableSetOf<String>()
-    private val installedMap = mutableMapOf<String, Boolean>()
+    private var installedProviders: List<TvProvider> = emptyList()
+    private val selectedPackages = mutableSetOf<String>()
 
     private val handler = Handler(Looper.getMainLooper())
     private var isRecording = false
     private var audioRecord: AudioRecord? = null
-    private var recordingThread: Thread? = null
 
     companion object {
         private const val TAG = "AliceTv"
         private const val SAMPLE_RATE = 16000
         private const val RECORD_MS = 6000L
-        private const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
         private const val MODEL_FOLDER_NAME = "vosk-model-small-ru-0.22"
     }
 
@@ -69,20 +65,20 @@ class MainActivity : AppCompatActivity() {
 
         rvProviders.layoutManager = LinearLayoutManager(this)
 
-        val prefs = getSharedPreferences("tv_prefs", MODE_PRIVATE)
-        val saved = prefs.getStringSet("providers", null)
-        if (saved != null) {
-            selectedProviders.addAll(saved)
-        } else {
-            SearchProviders.ALL.forEach { p ->
-                if (SearchProviders.isInstalled(this, p.packageName)) {
-                    selectedProviders.add(p.id)
-                }
-            }
-        }
+        // Загружаем список установленных приложений
+        installedProviders = SearchProviders.getInstalledProviders(this)
 
-        SearchProviders.ALL.forEach { p ->
-            installedMap[p.id] = SearchProviders.isInstalled(this, p.packageName)
+        val prefs = getSharedPreferences("tv_prefs", MODE_PRIVATE)
+        val saved = prefs.getStringSet("selected_packages", null)
+        if (saved != null) {
+            selectedPackages.addAll(saved)
+            // Удаляем те, которых больше нет
+            val installedPkgs = installedProviders.map { it.packageName }.toSet()
+            selectedPackages.retainAll(installedPkgs)
+        } else {
+            // по умолчанию отмечаем приложения, поддерживающие поиск
+            installedProviders.filter { SearchProviders.supportsSearch(it) }
+                .forEach { selectedPackages.add(it.packageName) }
         }
 
         setupProvidersList()
@@ -102,9 +98,8 @@ class MainActivity : AppCompatActivity() {
     private fun setupProvidersList() {
         val adapter = ProviderAdapter(
             this,
-            SearchProviders.ALL,
-            installedMap,
-            selectedProviders
+            installedProviders,
+            selectedPackages
         ) {
             saveSelectedProviders()
         }
@@ -113,7 +108,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveSelectedProviders() {
         getSharedPreferences("tv_prefs", MODE_PRIVATE).edit()
-            .putStringSet("providers", selectedProviders)
+            .putStringSet("selected_packages", selectedPackages)
             .apply()
     }
 
@@ -122,8 +117,8 @@ class MainActivity : AppCompatActivity() {
             try {
                 val modelDir = File(filesDir, MODEL_FOLDER_NAME)
                 if (!modelDir.exists() || modelDir.listFiles().isNullOrEmpty()) {
-                    runOnUiThread { tvHint.text = "Скачивание модели Vosk (45 МБ)..." }
-                    downloadAndUnzipModel(modelDir)
+                    runOnUiThread { tvHint.text = "Копирование модели из APK..." }
+                    copyModelFromAssets(modelDir)
                 }
                 runOnUiThread { tvHint.text = "Загрузка модели..." }
                 model = Model(modelDir.absolutePath)
@@ -131,45 +126,31 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread { tvHint.text = "Готово! Нажмите ОК и скажите название фильма" }
             } catch (e: Exception) {
                 Log.e(TAG, "Model init error", e)
-                runOnUiThread { tvHint.text = "Ошибка загрузки модели" }
+                runOnUiThread { tvHint.text = "Ошибка загрузки модели: ${e.message}" }
             }
         }
     }
 
-    private fun downloadAndUnzipModel(targetDir: File) {
-        val zipFile = File(filesDir, "model.zip")
-        val url = URL(MODEL_URL)
-        val connection = url.openConnection() as HttpURLConnection
-        connection.connect()
-        val input = connection.inputStream
-        val output = FileOutputStream(zipFile)
-        input.copyTo(output)
-        output.close()
-        input.close()
+    private fun copyModelFromAssets(targetDir: File) {
+        copyAssetFolder(MODEL_FOLDER_NAME, targetDir)
+    }
 
-        val zipInputStream = ZipInputStream(FileInputStream(zipFile))
-        var entry = zipInputStream.nextEntry
-        val buffer = ByteArray(8192)
-        while (entry != null) {
-            val fileName = entry.name
-            if (!entry.isDirectory && fileName.contains("/")) {
-                val newFileName = fileName.substringAfter("/")
-                if (newFileName.isNotEmpty()) {
-                    val newFile = File(targetDir, newFileName)
-                    newFile.parentFile?.mkdirs()
-                    val fileOutput = FileOutputStream(newFile)
-                    var len: Int
-                    while (zipInputStream.read(buffer).also { len = it } > 0) {
-                        fileOutput.write(buffer, 0, len)
-                    }
-                    fileOutput.close()
+    private fun copyAssetFolder(assetPath: String, targetDir: File) {
+        val children = assets.list(assetPath)
+        if (children == null || children.isEmpty()) {
+            // Это файл
+            targetDir.parentFile?.mkdirs()
+            assets.open(assetPath).use { input ->
+                FileOutputStream(targetDir).use { output ->
+                    input.copyTo(output)
                 }
             }
-            zipInputStream.closeEntry()
-            entry = zipInputStream.nextEntry
+        } else {
+            targetDir.mkdirs()
+            for (child in children) {
+                copyAssetFolder("$assetPath/$child", File(targetDir, child))
+            }
         }
-        zipInputStream.close()
-        zipFile.delete()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -218,7 +199,7 @@ class MainActivity : AppCompatActivity() {
         val rec = Recognizer(model, SAMPLE_RATE.toFloat())
         audioRecord?.startRecording()
 
-        recordingThread = Thread {
+        val thread = Thread {
             val buffer = ByteArray(bufSize)
             val startTime = System.currentTimeMillis()
             var finalText = ""
@@ -263,28 +244,25 @@ class MainActivity : AppCompatActivity() {
                     handleRecognizedText(result)
                 }
             }
-        }.apply { start() }
+        }
+        thread.start()
     }
 
     private fun handleRecognizedText(text: String) {
         val normalized = text.lowercase().trim()
 
-        val appLaunch = tryLaunchAppByVoice(normalized)
-        if (appLaunch) return
+        // 1) Если это название приложения — запускаем его
+        if (tryLaunchAppByVoice(normalized)) return
 
+        // 2) Иначе показываем результаты поиска по выбранным приложениям
         showSearchResults(normalized)
     }
 
     private fun tryLaunchAppByVoice(voice: String): Boolean {
-        val mainIntent = Intent(Intent.ACTION_MAIN, null)
-        mainIntent.addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = packageManager.queryIntentActivities(mainIntent, 0)
-        for (info in apps) {
-            val label = info.loadLabel(packageManager).toString().lowercase()
+        for (p in installedProviders) {
+            val label = p.name.lowercase()
             if (label.isNotEmpty() && (voice.contains(label) || label.contains(voice))) {
-                val pkg = info.activityInfo.packageName
-                if (pkg == packageName) continue
-                val launch = packageManager.getLaunchIntentForPackage(pkg)
+                val launch = packageManager.getLaunchIntentForPackage(p.packageName)
                 if (launch != null) {
                     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     startActivity(launch)
@@ -298,9 +276,9 @@ class MainActivity : AppCompatActivity() {
     private fun showSearchResults(query: String) {
         resultsContainer.removeAllViews()
 
-        val chosen = SearchProviders.ALL.filter { selectedProviders.contains(it.id) && installedMap[it.id] == true }
+        val chosen = installedProviders.filter { selectedPackages.contains(it.packageName) }
         if (chosen.isEmpty()) {
-            tvHint.text = "Не выбрано ни одного установленного приложения для поиска. Отметьте их в списке выше."
+            tvHint.text = "Отметьте галочками приложения в списке выше, где искать фильмы."
             return
         }
 
@@ -313,9 +291,10 @@ class MainActivity : AppCompatActivity() {
         resultsContainer.addView(title)
 
         for (p in chosen) {
+            val label = if (SearchProviders.supportsSearch(p)) p.name else "${p.name} (только откроет)"
             val btn = MaterialButton(this).apply {
-                text = p.name
-                textSize = 18f
+                text = label
+                textSize = 16f
                 setTextColor(0xFF04101E.toInt())
                 backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF38BDF8.toInt())
                 cornerRadius = 16
