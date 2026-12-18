@@ -1,6 +1,7 @@
 package com.example.alicetv
 
 import android.content.Context
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
@@ -25,7 +26,7 @@ class ProviderAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val ll = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(24, 16, 24, 16)
             isFocusable = true
             isFocusableInTouchMode = true
