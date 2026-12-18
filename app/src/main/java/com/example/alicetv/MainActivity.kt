@@ -1,7 +1,6 @@
 package com.example.alicetv
 
 import android.Manifest
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioFormat
@@ -11,11 +10,13 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -31,6 +32,7 @@ import kotlin.concurrent.thread
 class MainActivity : AppCompatActivity() {
 
     private lateinit var btnVoice: MaterialButton
+    private lateinit var btnKeySetting: MaterialButton
     private lateinit var tvHeard: TextView
     private lateinit var tvHint: TextView
     private lateinit var rvProviders: RecyclerView
@@ -45,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var isRecording = false
     private var audioRecord: AudioRecord? = null
+    private var pendingStartVoice = false
 
     companion object {
         private const val TAG = "AliceTv"
@@ -58,6 +61,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         btnVoice = findViewById(R.id.btnVoice)
+        btnKeySetting = findViewById(R.id.btnKeySetting)
         tvHeard = findViewById(R.id.tvHeard)
         tvHint = findViewById(R.id.tvHint)
         rvProviders = findViewById(R.id.rvProviders)
@@ -65,26 +69,30 @@ class MainActivity : AppCompatActivity() {
 
         rvProviders.layoutManager = LinearLayoutManager(this)
 
-        // Загружаем список установленных приложений
         installedProviders = SearchProviders.getInstalledProviders(this)
 
         val prefs = getSharedPreferences("tv_prefs", MODE_PRIVATE)
         val saved = prefs.getStringSet("selected_packages", null)
         if (saved != null) {
             selectedPackages.addAll(saved)
-            // Удаляем те, которых больше нет
             val installedPkgs = installedProviders.map { it.packageName }.toSet()
             selectedPackages.retainAll(installedPkgs)
         } else {
-            // по умолчанию отмечаем приложения, поддерживающие поиск
             installedProviders.filter { SearchProviders.supportsSearch(it) }
                 .forEach { selectedPackages.add(it.packageName) }
         }
 
         setupProvidersList()
+        updateKeySettingButton()
 
         btnVoice.setOnClickListener { startVoiceSearch() }
         btnVoice.requestFocus()
+
+        btnKeySetting.setOnClickListener { showKeySettingDialog() }
+
+        if (intent?.getBooleanExtra("START_VOICE", false) == true) {
+            pendingStartVoice = true
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
@@ -93,6 +101,67 @@ class MainActivity : AppCompatActivity() {
         } else {
             initModel()
         }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent?.getBooleanExtra("START_VOICE", false) == true) {
+            if (isModelReady && model != null && !isRecording) {
+                startVoiceSearch()
+            } else {
+                pendingStartVoice = true
+            }
+        }
+    }
+
+    private fun updateKeySettingButton() {
+        val prefs = getSharedPreferences("tv_prefs", MODE_PRIVATE)
+        val key = prefs.getInt("trigger_key", KeyEvent.KEYCODE_MENU)
+        btnKeySetting.text = "⚙ Кнопка: ${keyName(key)}"
+    }
+
+    private fun keyName(keyCode: Int): String {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_MENU -> "Меню"
+            KeyEvent.KEYCODE_SEARCH -> "Поиск"
+            KeyEvent.KEYCODE_VOICE_ASSIST -> "Голос"
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "Play/Pause"
+            KeyEvent.KEYCODE_DPAD_CENTER -> "Центр (OK)"
+            KeyEvent.KEYCODE_BACK -> "Назад"
+            else -> "Код $keyCode"
+        }
+    }
+
+    private fun showKeySettingDialog() {
+        val keys = listOf(
+            KeyEvent.KEYCODE_MENU to "Меню",
+            KeyEvent.KEYCODE_SEARCH to "Поиск",
+            KeyEvent.KEYCODE_VOICE_ASSIST to "Голос",
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE to "Play/Pause",
+            KeyEvent.KEYCODE_DPAD_CENTER to "Центр (OK)",
+            KeyEvent.KEYCODE_BACK to "Назад"
+        )
+        val names = keys.map { it.second }.toTypedArray()
+        val codes = keys.map { it.first }
+
+        val prefs = getSharedPreferences("tv_prefs", MODE_PRIVATE)
+        val current = prefs.getInt("trigger_key", KeyEvent.KEYCODE_MENU)
+        val checked = codes.indexOf(current)
+
+        AlertDialog.Builder(this)
+            .setTitle("Кнопка запуска голосового поиска")
+            .setSingleChoiceItems(names, checked) { dialog, which ->
+                prefs.edit().putInt("trigger_key", codes[which]).apply()
+                updateKeySettingButton()
+                dialog.dismiss()
+                Toast.makeText(this, "Выбрано: ${names[which]}", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("Настройки Accessibility") { _, _ ->
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
     }
 
     private fun setupProvidersList() {
@@ -118,12 +187,18 @@ class MainActivity : AppCompatActivity() {
                 val modelDir = File(filesDir, MODEL_FOLDER_NAME)
                 if (!modelDir.exists() || modelDir.listFiles().isNullOrEmpty()) {
                     runOnUiThread { tvHint.text = "Копирование модели из APK..." }
-                    copyModelFromAssets(modelDir)
+                    copyAssetFolder(MODEL_FOLDER_NAME, modelDir)
                 }
                 runOnUiThread { tvHint.text = "Загрузка модели..." }
                 model = Model(modelDir.absolutePath)
                 isModelReady = true
-                runOnUiThread { tvHint.text = "Готово! Нажмите ОК и скажите название фильма" }
+                runOnUiThread {
+                    tvHint.text = "Готово! Нажмите ОК и скажите название фильма"
+                    if (pendingStartVoice) {
+                        pendingStartVoice = false
+                        startVoiceSearch()
+                    }
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Model init error", e)
                 runOnUiThread { tvHint.text = "Ошибка загрузки модели: ${e.message}" }
@@ -131,14 +206,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun copyModelFromAssets(targetDir: File) {
-        copyAssetFolder(MODEL_FOLDER_NAME, targetDir)
-    }
-
     private fun copyAssetFolder(assetPath: String, targetDir: File) {
         val children = assets.list(assetPath)
         if (children == null || children.isEmpty()) {
-            // Это файл
             targetDir.parentFile?.mkdirs()
             assets.open(assetPath).use { input ->
                 FileOutputStream(targetDir).use { output ->
@@ -250,11 +320,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleRecognizedText(text: String) {
         val normalized = text.lowercase().trim()
-
-        // 1) Если это название приложения — запускаем его
         if (tryLaunchAppByVoice(normalized)) return
-
-        // 2) Иначе показываем результаты поиска по выбранным приложениям
         showSearchResults(normalized)
     }
 
@@ -291,13 +357,17 @@ class MainActivity : AppCompatActivity() {
         resultsContainer.addView(title)
 
         for (p in chosen) {
-            val label = if (SearchProviders.supportsSearch(p)) p.name else "${p.name} (только откроет)"
+            val label = if (SearchProviders.supportsSearch(p)) p.name else "${p.name} (откроет)"
             val btn = MaterialButton(this).apply {
                 text = label
                 textSize = 16f
-                setTextColor(0xFF04101E.toInt())
-                backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF38BDF8.toInt())
+                setTextColor(ContextCompat.getColorStateList(context, R.color.btn_text))
+                backgroundTintList = ContextCompat.getColorStateList(context, R.color.btn_tint)
+                strokeColor = ContextCompat.getColorStateList(context, R.color.stroke_color)
+                strokeWidth = 2
                 cornerRadius = 16
+                isFocusable = true
+                isFocusableInTouchMode = true
                 setOnClickListener {
                     val ok = SearchProviders.openSearch(this@MainActivity, p, query)
                     if (!ok) {
