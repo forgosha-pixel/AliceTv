@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 
 class ProviderAdapter(
@@ -24,27 +25,34 @@ class ProviderAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val ll = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(24, 16, 24, 16)
             isFocusable = true
             isFocusableInTouchMode = true
+            setBackgroundResource(R.drawable.item_bg)
             layoutParams = RecyclerView.LayoutParams(
                 RecyclerView.LayoutParams.MATCH_PARENT,
                 RecyclerView.LayoutParams.WRAP_CONTENT
-            )
+            ).apply {
+                setMargins(0, 4, 0, 4)
+            }
         }
-        val cb = CheckBox(context).apply { id = android.R.id.checkbox }
+        val cb = CheckBox(context).apply {
+            id = android.R.id.checkbox
+            isFocusable = false
+        }
         val texts = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val title = TextView(context).apply {
             id = android.R.id.text1
-            setTextColor(0xFFF8FAFC.toInt())
+            setTextColor(ContextCompat.getColorStateList(context, R.color.item_text))
             textSize = 20f
         }
         val subtitle = TextView(context).apply {
             id = android.R.id.text2
-            setTextColor(0xFF94A3B8.toInt())
+            setTextColor(ContextCompat.getColorStateList(context, R.color.item_subtext))
             textSize = 14f
         }
         texts.addView(title)
