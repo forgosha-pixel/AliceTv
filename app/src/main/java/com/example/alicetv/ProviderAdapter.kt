@@ -1,4 +1,3 @@
-
 package com.example.alicetv
 
 import android.content.Context
@@ -12,7 +11,6 @@ import androidx.recyclerview.widget.RecyclerView
 class ProviderAdapter(
     private val context: Context,
     private val providers: List<TvProvider>,
-    private val installedMap: Map<String, Boolean>,
     private val selected: MutableSet<String>,
     private val onChange: () -> Unit
 ) : RecyclerView.Adapter<ProviderAdapter.VH>() {
@@ -58,17 +56,17 @@ class ProviderAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val p = providers[position]
-        val installed = installedMap[p.id] == true
         holder.title.text = p.name
-        holder.subtitle.text = if (installed) "установлено • ${p.packageName}" else "не установлено"
-        holder.cb.isChecked = selected.contains(p.id)
-        holder.cb.isEnabled = installed
-        holder.itemView.alpha = if (installed) 1f else 0.4f
+        holder.subtitle.text = if (SearchProviders.supportsSearch(p))
+            "поиск по названию • ${p.packageName}"
+        else
+            "только запуск приложения • ${p.packageName}"
+        holder.cb.isChecked = selected.contains(p.packageName)
 
         holder.itemView.setOnClickListener {
-            if (!installed) return@setOnClickListener
-            if (selected.contains(p.id)) selected.remove(p.id) else selected.add(p.id)
-            holder.cb.isChecked = selected.contains(p.id)
+            if (selected.contains(p.packageName)) selected.remove(p.packageName)
+            else selected.add(p.packageName)
+            holder.cb.isChecked = selected.contains(p.packageName)
             onChange()
         }
     }
