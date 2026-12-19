@@ -32,20 +32,23 @@ object LocalApps {
         val usedPackages = mutableSetOf<String>()
 
         for (src in KNOWN_SOURCES) {
-            if (usedPackages.contains(src.packageName)) continue
+            // Пропускаем источники без пакета (на случай если такие появятся)
+            val pkg = src.packageName ?: continue
+
+            if (usedPackages.contains(pkg)) continue
             val installed = try {
-                pm.getPackageInfo(src.packageName, 0)
+                pm.getPackageInfo(pkg, 0)
                 true
             } catch (_: Exception) {
                 false
             }
             if (installed) {
                 result.add(src)
-                usedPackages.add(src.packageName)
+                usedPackages.add(pkg)
             }
         }
 
-        // Если ни одно известное приложение не найдено, добавляем браузер по умолчанию
+        // Если ни одно известное приложение не найдено, добавляем онлайн-поиск
         if (result.isEmpty()) {
             result.add(AppSource("Онлайн-поиск", null, "WEB", null))
         }
@@ -55,7 +58,7 @@ object LocalApps {
     fun openMovieInSource(context: Context, source: AppSource, query: String): Boolean {
         val pkg = source.packageName
 
-        // 1) Если это онлайн-поиск без конкретного пакета
+        // 1) Если пакет не задан — открываем онлайн-поиск в браузере
         if (pkg == null) {
             return try {
                 val url = MovieCatalogProvider.buildKinopoiskWebUrl(query)
@@ -100,7 +103,7 @@ object LocalApps {
             } catch (_: Exception) {}
         }
 
-        // 4) Просто запускаем приложение (пользователь сам введёт название)
+        // 4) Просто запускаем приложение
         try {
             val launch = context.packageManager.getLaunchIntentForPackage(pkg)
             if (launch != null) {
