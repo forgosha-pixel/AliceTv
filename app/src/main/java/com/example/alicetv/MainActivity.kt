@@ -67,7 +67,6 @@ class MainActivity : AppCompatActivity() {
         btnSettings.setOnClickListener { showSourcesDialog() }
 
         btnMic.requestFocus()
-
         tvStatus.text = "Нажмите 🎤 и назовите фильм, или введите название"
     }
 
@@ -78,10 +77,31 @@ class MainActivity : AppCompatActivity() {
         selectedPackages.clear()
         if (saved != null) {
             selectedPackages.addAll(saved)
+            // Убираем несуществующие пакеты
+            val availableKeys = sources.map { it.packageName ?: "ONLINE" }.toSet()
+            selectedPackages.retainAll(availableKeys)
         } else {
-            sources.forEach {
-                if (it.packageName != null) selectedPackages.add(it.packageName)
-                else selectedPackages.add("ONLINE")
+            // По умолчанию выбираем все приложения, похожие на видеосервисы, + онлайн-поиск
+            sources.forEach { src ->
+                val key = src.packageName ?: "ONLINE"
+                if (src.packageName == null ||
+                    src.packageName.lowercase().contains("tv") ||
+                    src.packageName.lowercase().contains("video") ||
+                    src.packageName.lowercase().contains("kinopoisk") ||
+                    src.packageName.lowercase().contains("ivi") ||
+                    src.packageName.lowercase().contains("okko") ||
+                    src.packageName.lowercase().contains("wink") ||
+                    src.packageName.lowercase().contains("youtube") ||
+                    src.packageName.lowercase().contains("lampa") ||
+                    src.packageName.lowercase().contains("kion") ||
+                    src.packageName.lowercase().contains("premier")
+                ) {
+                    selectedPackages.add(key)
+                }
+            }
+            if (selectedPackages.isEmpty()) {
+                // если ничего не подошло — выбираем все
+                sources.forEach { selectedPackages.add(it.packageName ?: "ONLINE") }
             }
         }
     }
@@ -93,7 +113,7 @@ class MainActivity : AppCompatActivity() {
         val checked = keys.map { selectedPackages.contains(it) }.toBooleanArray()
 
         AlertDialog.Builder(this)
-            .setTitle("Где искать фильмы")
+            .setTitle("Где искать фильмы (все установленные приложения)")
             .setMultiChoiceItems(names, checked) { _, which, isChecked ->
                 val key = keys[which]
                 if (isChecked) selectedPackages.add(key) else selectedPackages.remove(key)
@@ -110,10 +130,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startVoiceSearch() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Назовите фильм")
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
@@ -132,8 +149,7 @@ class MainActivity : AppCompatActivity() {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_SPEECH && resultCode == Activity.RESULT_OK) {
-            val results = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            val text = results?.firstOrNull().orEmpty()
+            val text = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
             if (text.isNotBlank()) {
                 etSearch.setText(text)
                 performSearch(text)
@@ -156,38 +172,21 @@ class MainActivity : AppCompatActivity() {
         executor.execute {
             val movies = MovieCatalogProvider.search(query)
 
-            val rows = mutableListOf<SearchRow>()
             val activeSources = sources.filter { src ->
-                val key = src.packageName ?: "ONLINE"
-                selectedPackages.contains(key)
+                selectedPackages.contains(src.packageName ?: "ONLINE")
             }
 
             if (activeSources.isEmpty()) {
-                mainHandler.post {
-                    tvStatus.text = "Не выбрано ни одного источника. Нажмите ⚙"
-                }
+                mainHandler.post { tvStatus.text = "Не выбрано ни одного источника. Нажмите ⚙" }
                 return@execute
             }
 
-            if (movies.isEmpty()) {
-                // Если каталог не дал постеров, всё равно показываем кнопки поиска по источникам
-                for (src in activeSources) {
-                    rows.add(SearchRow.Header(src.name))
-                    val fallbackMovie = Movie(query, "", "Поиск по названию", "")
-                    rows.add(
-                        SearchRow.Card(
-                            sourceName = src.name,
-                            sourceBadge = src.badge,
-                            sourcePackage = src.packageName,
-                            actionUrl = src.urlTemplate,
-                            movie = fallbackMovie
-                        )
-                    )
-                }
-            } else {
+            val rows = mutableListOf<SearchRow>()
+
+            if (movies.isNotEmpty()) {
                 for (src in activeSources) {
                     rows.add(SearchRow.Header("${src.name} (${movies.size})"))
-                    val limit = minOf(movies.size, 4)
+                    val limit = minOf(movies.size, 5)
                     for (i in 0 until limit) {
                         val m = movies[i]
                         rows.add(
@@ -201,10 +200,28 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
                 }
+            } else {
+                // Каталог не ответил — даём хотя бы кнопки поиска по источникам
+                for (src in activeSources) {
+                    rows.add(SearchRow.Header(src.name))
+                    rows.add(
+                        SearchRow.Card(
+                            sourceName = src.name,
+                            sourceBadge = src.badge,
+                            sourcePackage = src.packageName,
+                            actionUrl = src.urlTemplate,
+                            movie = Movie(query, "", "Поиск по названию", "", null)
+                        )
+                    )
+                }
             }
 
             mainHandler.post {
-                tvStatus.text = "Результаты по запросу «$query»"
+                tvStatus.text = if (movies.isNotEmpty())
+                    "Найдено фильмов: ${movies.size}. Выберите источник"
+                else
+                    "Каталог не ответил, но можно открыть поиск в приложениях"
+
                 val adapter = MovieAdapter(rows) { card ->
                     val src = AppSource(
                         name = card.sourceName,
@@ -212,11 +229,7 @@ class MainActivity : AppCompatActivity() {
                         badge = card.sourceBadge,
                         urlTemplate = card.actionUrl
                     )
-                    val queryForSource = if (card.movie.year.isNotEmpty())
-                        "${card.movie.title} (${card.movie.year})"
-                    else card.movie.title
-
-                    val ok = LocalApps.openMovieInSource(this, src, queryForSource)
+                    val ok = LocalApps.openMovieInSource(this, src, card.movie)
                     if (!ok) {
                         Toast.makeText(this, "Не удалось открыть ${card.sourceName}", Toast.LENGTH_SHORT).show()
                     }
