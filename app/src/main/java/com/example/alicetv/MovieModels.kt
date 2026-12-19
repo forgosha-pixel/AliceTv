@@ -20,7 +20,7 @@ sealed class SearchRow {
 
 data class AppSource(
     val name: String,
-    val packageName: String,
+    val packageName: String?,
     val badge: String,
     val urlTemplate: String? = null
 )
