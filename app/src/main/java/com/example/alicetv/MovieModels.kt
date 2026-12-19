@@ -4,7 +4,8 @@ data class Movie(
     val title: String,
     val year: String,
     val genre: String,
-    val posterUrl: String
+    val posterUrl: String,
+    val kinopoiskId: String? = null
 )
 
 sealed class SearchRow {
