@@ -6,7 +6,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
-import com.squareup.picasso.Picasso
+import com.bumptech.glide.Glide
 
 class MovieAdapter(
     private val rows: List<SearchRow>,
@@ -28,22 +28,16 @@ class MovieAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val inflater = LayoutInflater.from(parent.context)
         return if (viewType == TYPE_HEADER) {
-            val v = inflater.inflate(R.layout.item_group_header, parent, false)
-            HeaderVH(v)
+            HeaderVH(inflater.inflate(R.layout.item_group_header, parent, false))
         } else {
-            val v = inflater.inflate(R.layout.item_movie_card, parent, false)
-            CardVH(v)
+            CardVH(inflater.inflate(R.layout.item_movie_card, parent, false))
         }
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val row = rows[position]) {
-            is SearchRow.Header -> {
-                (holder as HeaderVH).bind(row)
-            }
-            is SearchRow.Card -> {
-                (holder as CardVH).bind(row)
-            }
+            is SearchRow.Header -> (holder as HeaderVH).bind(row)
+            is SearchRow.Card -> (holder as CardVH).bind(row)
         }
     }
 
@@ -66,14 +60,20 @@ class MovieAdapter(
         fun bind(card: SearchRow.Card) {
             tvSourceBadge.text = card.sourceBadge
             tvTitle.text = card.movie.title
-            tvSubtitle.text = card.movie.genre
+
+            val parts = mutableListOf<String>()
+            if (card.movie.year.isNotEmpty()) parts.add(card.movie.year)
+            if (card.movie.genre.isNotEmpty()) parts.add(card.movie.genre)
+            tvSubtitle.text = parts.joinToString(" • ")
+
             tvActionHint.text = "Открыть в: ${card.sourceName}"
 
             if (card.movie.posterUrl.isNotEmpty()) {
-                Picasso.get()
+                Glide.with(ivPoster.context)
                     .load(card.movie.posterUrl)
                     .placeholder(R.drawable.bg_poster)
                     .error(R.drawable.bg_poster)
+                    .centerCrop()
                     .into(ivPoster)
             } else {
                 ivPoster.setImageResource(R.drawable.bg_poster)
